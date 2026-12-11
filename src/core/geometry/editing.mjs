@@ -20,7 +20,7 @@ export function outerContours(paths) {
 
 // A swept circular brush in stable source-raster coordinates. Interpolating the
 // entire segment prevents holes when a mouse or finger moves quickly.
-export function paintEraseStroke(mask, width, height, from, to, radius, erase = true) {
+export function paintEraseStroke(mask, width, height, from, to, radius, value = 1) {
   if (![...from, ...to, radius].every(Number.isFinite) || radius <= 0) return;
   const dx = to[0] - from[0], dy = to[1] - from[1], length2 = dx * dx + dy * dy;
   const left = Math.max(0, Math.floor(Math.min(from[0], to[0]) - radius));
@@ -30,7 +30,7 @@ export function paintEraseStroke(mask, width, height, from, to, radius, erase = 
   for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
     const t = length2 ? Math.max(0, Math.min(1, ((x + .5 - from[0]) * dx + (y + .5 - from[1]) * dy) / length2)) : 0;
     if ((x + .5 - from[0] - t * dx) ** 2 + (y + .5 - from[1] - t * dy) ** 2 <= radius * radius) {
-      mask[y * width + x] = erase ? 1 : 0;
+      mask[y * width + x] = Number(value);
     }
   }
 }

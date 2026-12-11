@@ -14,6 +14,10 @@ for(let x=10;x<=90;x++) assert.equal(mask[50*100+x],1,'continuous stroke');
 assert.equal(mask[10*100+50],0);
 paintEraseStroke(mask,100,100,[50,50],[50,50],8,false);
 assert.equal(mask[50*100+50],0); assert.equal(mask[50*100+10],1);
+paintEraseStroke(mask,100,100,[50,50],[50,50],8,2);
+assert.equal(mask[50*100+50],2,'recover-original is distinct from restoring automatic cutout');
+paintEraseStroke(mask,100,100,[50,50],[50,50],8,0);
+assert.equal(mask[50*100+50],0,'restore clears recovery as well as erasure');
 paintEraseStroke(mask,100,100,[-100,-100],[200,200],3);
 assert.equal(mask[0],1); assert.equal(mask[9999],1);
 const raw={width:2,height:2,quantity:50,renderWidth:1200,renderHeight:1200,perimeterInches:.1,contour:{paths:[outer,hole,separate],curveVersion:3}};
@@ -21,6 +25,7 @@ assert.equal(normalizeStickerBuilderManifest(raw).contour.paths.length,3,'legacy
 const manifest=normalizeStickerBuilderManifest({...raw,outerOutlineOnly:true,processing:{manualArtworkEdits:true,manualErasePixels:240,editRaster:{width:720,height:720}}});
 assert.equal(manifest.contour.paths.length,2); assert.equal(manifest.outerOutlineOnly,true);
 assert.equal(manifest.processing.manualErasePixels,240); assert.equal(manifest.processing.manualArtworkEdits,true);
+assert.equal(normalizeStickerBuilderManifest({...raw,processing:{manualArtworkEdits:true,manualRecoverPixels:120}}).processing.manualRecoverPixels,120);
 const pdf = new TextDecoder().decode(buildStickerProductionPdf(new Uint8Array([255,216,255,217]),manifest));
 assert.match(pdf,/0\.25 w/); assert.match(pdf,/\[\] 0 d/);
 assert.equal(manifest.contour.commands.length,2,'same outer contours reach production PDF');

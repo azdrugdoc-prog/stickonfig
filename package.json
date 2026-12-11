@@ -1,11 +1,13 @@
 {
   "name": "stickonfig",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Open-source sticker and decal configurator for independent print shops",
   "license": "MIT",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "dev": "npm run build && node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
@@ -22,5 +24,8 @@
     "onnxruntime-web": "1.23.2",
     "pdfjs-dist": "6.3.289"
   },
-  "devDependencies": { "esbuild": "0.25.10", "playwright": "1.63.0" }
+  "devDependencies": {
+    "esbuild": "0.25.10",
+    "playwright": "1.63.0"
+  }
 }

@@ -1,4 +1,15 @@
-# v0.1.0 verification
+# Verification
+
+## v0.2.0 update
+
+- Fourteen unit/contract/documentation tests cover existing behavior plus independent production sizing, 600-DPI defaults, pixel/side limits, truthful DPI metadata, legacy manifests, recovery brush values and output warnings.
+- Chromium checks export one-pixel stripes from a 2400-pixel source into a 4-inch / 2400-pixel print JPEG. Both dark and light one-pixel detail survive; the contour remains unchanged.
+- Original synthetic PDF objects are re-rendered for an 8-inch-tall / 4800-pixel production image, retaining vector CutContour separation and a solid 0.25 pt stroke. This does not preserve original artwork as PDF vectors.
+- A deterministic synthetic segmentation fixture intentionally omits a colored detail. Recover original paints it back and the recovered color survives the high-resolution export. The main browser suite separately exercises actual local ONNX inference.
+- Existing browser checks cover seven shapes, manual Erase/Restore/Undo/Cancel, optional interior cutouts, original-byte preservation, subdirectory assets, PDF import transparency, low-resolution dialogs, material simulation, desktop and mobile layout, and all eight downloadable artifacts.
+- Source sanitization, dependency/license review and a staged secret scan are repeated before publication. Fixtures and generated screenshots use synthetic artwork only; local test output is excluded from Git.
+
+## v0.1.0 baseline
 
 The extraction was tested separately from its originating storefront; no production deployment or storefront refactor was performed for this release.
 

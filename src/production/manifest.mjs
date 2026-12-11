@@ -43,7 +43,7 @@ export function normalizeStickerBuilderManifest(rawManifest) {
   if (!Number.isFinite(width) || width < config.sizing.min || width > config.sizing.max) throw new Error(`Sticker width must be between ${config.sizing.min} and ${config.sizing.max} inches.`);
   if (!Number.isFinite(height) || height < config.sizing.min || height > config.sizing.max) throw new Error(`Sticker height must be between ${config.sizing.min} and ${config.sizing.max} inches.`);
   if (!Number.isFinite(quantity) || !config.quantities.options.includes(quantity)) throw new Error( "Sticker quantity must be between 1 and 5,000.");
-  if (!Number.isFinite(renderWidth) || !Number.isFinite(renderHeight) || renderWidth < 5 || renderHeight < 5 || renderWidth > config.output.maxRasterSide || renderHeight > config.output.maxRasterSide) {
+  if (!Number.isFinite(renderWidth) || !Number.isFinite(renderHeight) || renderWidth < 5 || renderHeight < 5 || renderWidth > config.output.maxProductionSide || renderHeight > config.output.maxProductionSide || renderWidth*renderHeight > config.output.maxProductionPixels) {
     throw new Error( "Sticker render dimensions are invalid.");
   }
 
@@ -99,9 +99,12 @@ export function normalizeStickerBuilderManifest(rawManifest) {
     : resolution.requiresWarning ? [`Customer accepted ${Math.floor(resolution.effectiveDpi)} DPI artwork as-is (${config.dpi.recommended} DPI recommended).`]
     : resolutionInput && resolution.status === 'unverified' ? ['PDF/SVG embedded-image resolution needs production review.'] : [];
   const processing = {
+    productionRasterVersion:rawProcessing.productionRasterVersion===1?1:0,
+    opaqueArtworkRetained:rawProcessing.opaqueArtworkRetained===true,
     outerOutlineOnly,
     manualArtworkEdits: rawProcessing.manualArtworkEdits === true,
     manualErasePixels: Math.round(finiteMetric(rawProcessing.manualErasePixels, 0, 1000000)),
+    manualRecoverPixels: Math.round(finiteMetric(rawProcessing.manualRecoverPixels, 0, 1000000)),
     editRaster: {
       width: Math.round(finiteMetric(rawProcessing.editRaster?.width, 0, 2400)),
       height: Math.round(finiteMetric(rawProcessing.editRaster?.height, 0, 2400))
@@ -144,8 +147,10 @@ export function normalizeStickerBuilderManifest(rawManifest) {
       height: Math.round(finiteMetric(rawProcessing.workingRaster?.height, 0, 4800))
     }
   };
+  const outputLimited=processing.productionRasterVersion===1&&Math.min(renderWidth/width,renderHeight/height)<config.output.targetDpi-1;
+  if(outputLimited)resolutionWarnings.push('Production output is below the target DPI because of memory limits. Review the original artwork before printing.');
   return {
-    version: 2,
+    version: 3,
     originalFilename: safeFilename(rawManifest.originalFilename || "artwork"),
     detectedFileType: String(rawManifest.detectedFileType || "").slice(0, 40),
     originalPixelWidth: Math.max(0, Math.round(Number(rawManifest.originalPixelWidth) || 0)),
@@ -164,7 +169,7 @@ export function normalizeStickerBuilderManifest(rawManifest) {
     resolutionInput,
     resolution,
     artworkGuidelinesAcknowledged: rawManifest.artworkGuidelinesAcknowledged === true,
-    artworkPlacement: cutStyle === 'die-cut' ? { zoom: 1, x: 0, y: 0 } : {
+    artworkPlacement: cutStyle === 'die-cut' && !processing.opaqueArtworkRetained ? { zoom: 1, x: 0, y: 0 } : {
       zoom: finiteMetric(rawManifest.artworkPlacement?.zoom, 0.25, 4, 1),
       x: finiteMetric(rawManifest.artworkPlacement?.x, -0.75, 0.75),
       y: finiteMetric(rawManifest.artworkPlacement?.y, -0.75, 0.75)
@@ -178,7 +183,7 @@ export function normalizeStickerBuilderManifest(rawManifest) {
     borderMode,
     confidence: Math.max(0, Math.min(1, Number(rawManifest.confidence) || 0)),
     manualReviewRecommended: Boolean(rawManifest.manualReviewRecommended) || resolutionWarnings.length > 0 || material === 'holographic',
-    warningFlags: [...(processing.manualArtworkEdits ? ['Customer erased artwork details: preserve these edits in the normalized print/mask, including during enhancement. The original upload is unedited.'] : []), ...(material === 'holographic' ? ['Holographic film: verify material and white-area treatment before printing. Foil appearance is proof-only.'] : []), ...resolutionWarnings, ...(Array.isArray(rawManifest.warningFlags)
+    warningFlags: [...(processing.manualArtworkEdits ? ['Customer edited artwork: preserve erased and recovered details in the normalized print/mask, including during enhancement. The original upload is unedited.'] : []), ...(material === 'holographic' ? ['Holographic film: verify material and white-area treatment before printing. Foil appearance is proof-only.'] : []), ...resolutionWarnings, ...(Array.isArray(rawManifest.warningFlags)
       ? rawManifest.warningFlags.slice(0, 12).map((value) => String(value).slice(0, 180))
       : [])],
     processing,

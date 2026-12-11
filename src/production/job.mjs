@@ -10,6 +10,10 @@ export async function createJob(input, {original,printImage,proof,mask}) {
   manifest.production={spotColorName:'CutContour',strokePoints:0.25,solid:true,material:manifest.material,
     materialEffectInPrintArtwork:false,enhancementPending:manifest.enhanceResolution,
     outputDpi:Math.min(manifest.renderWidth/manifest.width,manifest.renderHeight/manifest.height),
+    ...(manifest.processing.productionRasterVersion===1?{
+      targetRasterDpi:config.output.targetDpi,artworkRenderSource:'original-upload',
+      rasterResolutionLimited:Math.min(manifest.renderWidth/manifest.width,manifest.renderHeight/manifest.height)<config.output.targetDpi-1
+    }:{}),
     sourceArtworkRetained:true,requiresRipVerification:true};
   const json=data=>new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const artifacts=[

@@ -11,7 +11,8 @@ export default {
   dpi: { recommended: 300, warning: 200, poor: 150 },
   upload: { maxMegabytes: 18 },
   processing: { analysisMaxSide: 720 },
-  output: { maxRasterSide: 1200 },
+  // maxRasterSide controls lightweight proofs; production is rendered separately.
+  output: { maxRasterSide: 1200, targetDpi: 600, maxProductionSide: 12000, maxProductionPixels: 36000000 },
   perimeters: { tight: 0.04, standard: 0.1, wide: 0.2 },
   grouping: { tight: 0.025, auto: 0.16, more: 0.5 },
   submission: { mode: 'download', endpoint: '', buttonLabel: 'Generate production files', onSubmit: null }

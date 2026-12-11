@@ -22,7 +22,7 @@ examples/               standalone, iframe, Wix, webhook and optional Worker
 public/                 neutral samples and checksum-pinned model
 ```
 
-The DOM controller still coordinates canvases and some stateful geometry/proof operations. This is not yet a fully headless processing SDK or a React/web-component library. Pure mask, contour, DPI and production modules are independently importable. One configurator per document is supported; use separate iframes for multiple instances.
+The DOM controller still coordinates canvases and some stateful geometry/proof operations. This is not yet a fully headless processing SDK or a React/web-component library. Pure mask, contour, DPI and production modules are independently importable. `src/production/raster.mjs` computes bounded production dimensions independently from preview resolution. One configurator per document is supported; use separate iframes for multiple instances.
 
 ## Build and development
 
@@ -44,7 +44,7 @@ Edit `stickonfig.config.mjs` and rebuild. It is intentionally readable and ships
 | dpi | Recommended / warning / poor thresholds |
 | upload | Per-input MB limit |
 | processing | Working raster limit (keep conservative for memory/latency) |
-| output | Normalized artwork longest side; capped to prevent excessive memory use |
+| output | `maxRasterSide` for lightweight proofs; `targetDpi`, `maxProductionSide` and `maxProductionPixels` for separate original-source production rendering |
 | perimeters / grouping | Physical inch values |
 | submission | Mode, endpoint, button label and optional callback |
 

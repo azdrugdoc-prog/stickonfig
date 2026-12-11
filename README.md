@@ -16,12 +16,13 @@ Stickonfig is a gift of code, not a hosted service. Deploy it yourself, link to 
 - Die cut, circle, oval, rectangle, square, rounded rectangle and bumper shapes.
 - Tight / Standard / Wide / Custom perimeter, including negative inset cuts.
 - Outer-outline-only die cuts by default, with optional enclosed interior cutouts.
-- Non-destructive Erase / Restore artwork brush, brush sizing, Undo, Clear all erasures and Cancel/Apply; original uploads stay untouched.
+- Non-destructive Erase / Restore / Recover original brushes, brush sizing, Undo, Clear brush edits and Cancel/Apply; originals stay untouched. Recover original can paint back details missed by automatic removal.
 - Border / print-to-edge modes; zoom and drag inside geometric cuts.
 - Aspect-ratio locking, quarter-inch size controls, presets and quantities.
 - Configurable placeholder pricing, laminate and optional manual enhancement requests.
 - Vinyl / holographic material options with a **proof-only** iridescent simulation.
 - Effective source DPI tiers and low-resolution confirmation; vector-container quality is marked unverified, not blindly rated.
+- Original-source production rendering at a target **600 DPI**, independently of the lightweight proof, with bounded memory and actual-DPI reporting.
 - Eight downloadable artifacts, including a solid **0.25 pt named CutContour spot-color PDF**, SVG, JSON, mask and job manifest.
 - Desktop/mobile UI and a local `?debug=1` mask/geometry inspection view.
 
@@ -31,7 +32,7 @@ Stickonfig is a gift of code, not a hosted service. Deploy it yourself, link to 
 
 Independent print shops, franchise print/mail stores, sign shops, sticker producers, and developers building print storefronts.
 
-It is **not** hosted SaaS, a payment processor, an official Annex Brands product, a turnkey Wix plugin, or guaranteed production support. Test generated files with your RIP before relying on them commercially.
+It is **not** hosted SaaS, a payment processor, a turnkey Wix plugin, or guaranteed production support. Test generated files with your RIP before relying on them commercially.
 
 ## Quick start
 
@@ -65,7 +66,7 @@ npm run preview   # inspect that production build locally
 
 ## Production files and limitations
 
-See [OUTPUTS.md](docs/OUTPUTS.md). The cutline is vector; normalized artwork is a bounded **RGB raster**, even when the original is PDF/SVG. Default print raster maximum is 1200 pixels on the longest side; this can limit output DPI for large stickers. Original artwork is retained for production reprocessing. This is not PDF/X certification, automatic prepress, color management, or guaranteed image enhancement. Hair, limbs, overlapping subjects, transparency and complex PDFs need careful review.
+See [OUTPUTS.md](docs/OUTPUTS.md) and the [changelog](CHANGELOG.md). The cutline is vector; normalized artwork is a bounded **RGB raster**, even when the original is PDF/SVG. Production artwork is rendered from the original upload at a target **600 DPI**; proof/segmentation images are not enlarged for printing. Default limits are 12,000 pixels per side and 36 million pixels total. Oversized output records its actual DPI and a review warning. A low-resolution source stays low-resolution; original artwork is retained unchanged. This is not PDF/X certification, automatic prepress, color management, or guaranteed image enhancement. Hair, limbs, overlapping subjects, transparency and complex PDFs need careful review.
 
 ## Tests
 
@@ -84,8 +85,8 @@ Tests use generated fixtures, not customer files. [Verification notes](docs/VERI
 
 Original project code: **[MIT](LICENSE)**. Third-party libraries and weights retain their respective permissive licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Stickonfig was originally developed as part of the WePrintEagle custom print storefront and later extracted as a reusable open-source project. The originating storefront remains separate.
+Stickonfig is a standalone, reusable open-source project. It has no connection to a private storefront, customer database, or production service.
 
-Stickonfig is an independent open-source project. It is not developed, maintained, sponsored, endorsed, or supported by Annex Brands, PostalAnnex, or affiliated franchise systems.
+Stickonfig is independent community software, with no franchise-system sponsorship or affiliation.
 
 The original author does not provide installation, hosting, website integration, configuration, or production support. Please give this repository to your existing developer/site manager. Bug reports and pull requests are welcome, but responses and review are not guaranteed. Read **[SUPPORT.md](SUPPORT.md)**, [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

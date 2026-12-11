@@ -35,7 +35,7 @@ export async function checkArtworkEditing(page, ready) {
   const artifact=name=>Buffer.from(artifacts.find(a=>a.name===name).bytes);
   assert.deepEqual(artifact('original-editable-ring.svg'),fixture,'unedited original retained byte-for-byte');
   const manifest=JSON.parse(artifact('job-manifest.json'));
-  assert.equal(manifest.version,2);assert.equal(manifest.outerOutlineOnly,true);assert.equal(manifest.processing.manualArtworkEdits,true);
+  assert.equal(manifest.version,3);assert.equal(manifest.outerOutlineOnly,true);assert.equal(manifest.processing.manualArtworkEdits,true);
   assert.deepEqual(manifest.contour.paths,expected);assert.deepEqual(JSON.parse(artifact('cut-contour.json')).paths,expected);
   const pdf=artifact('production-CutContour.pdf').toString('latin1');assert.match(pdf,/0\.25 w/);assert.match(pdf,/\[\] 0 d/);assert.match(pdf,/\/Separation \/CutContour/);
   const red=await page.evaluate(async b64=>{

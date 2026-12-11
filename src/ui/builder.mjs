@@ -1,3 +1,4 @@
+import {stickerProductionSize} from '../production/raster.mjs';
 import config from '../config/index.mjs';
 import { stickerPrice, stickerSizes } from '../adapters/pricing/example.mjs';
 import { holographicPreview } from '../core/proof/material.mjs';
@@ -69,7 +70,7 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     sourceImageData: null,
     processedCanvas: null,
     editorImageData: null,
-    manualErase: null,
+    manualBrush: null,
     mask: null,
     maskWidth: 0,
     maskHeight: 0,
@@ -106,13 +107,13 @@ import { createArtworkEditor } from './artwork-editor.mjs';
   let submitPending = false;
   const artworkEditor = createArtworkEditor(control('editor-dialog'), erased => {
     clearDownloads();
-    state.manualErase = erased.some(Boolean) ? erased : null;
+    state.manualBrush = erased.some(Boolean) ? erased : null;
     scheduleRender();
   });
-  control('edit-artwork').addEventListener('click', () => artworkEditor.open(state.editorImageData, state.manualErase));
+  control('edit-artwork').addEventListener('click', () => artworkEditor.open(state.editorImageData, state.manualBrush, state.sourceImageData));
 
   function resolutionInput() {
-    const factor = (selectedValue('borderMode') === 'print-to-edge' ? 1.08 : 1) * artworkPlacement().zoom;
+    const factor = (selectedValue('borderMode') === 'print-to-edge' && !keepsOpaqueArtwork() ? 1.08 : 1) * artworkPlacement().zoom;
     const scale = state.artworkTransform?.scale || 0;
     return { type: extensionFor(state.file?.name), pixelWidth: state.originalWidth, pixelHeight: state.originalHeight,
       placedWidth: (state.sourceArtBounds?.width || 0) * scale * factor,
@@ -231,7 +232,9 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     const bridge = groups > 1 ? (GROUPING_GAPS[elements.grouping?.value] ?? GROUPING_GAPS.auto) / 2 : 0;
     const requestedMargin = selectedValue("cutStyle") === "die-cut" ? Math.max(perimeterInches(), bridge) + 0.008 : 0.012 * Math.min(physical.width, physical.height);
     const margin = Math.min(requestedMargin, Math.min(physical.width, physical.height) / 3);
-    const scale = Math.min((physical.width - 2 * margin) / bounds.width, (physical.height - 2 * margin) / bounds.height);
+    const scale = keepsOpaqueArtwork() && selectedValue("borderMode") === "print-to-edge"
+      ? Math.max(physical.width / bounds.width, physical.height / bounds.height)
+      : Math.min((physical.width - 2 * margin) / bounds.width, (physical.height - 2 * margin) / bounds.height);
     state.artworkTransform = {
       scale, x: (physical.width - bounds.width * scale) / 2 - bounds.x * scale,
       y: (physical.height - bounds.height * scale) / 2 - bounds.y * scale, bounds
@@ -292,7 +295,7 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     elements.lockRatio.disabled = equal;
     control('circle-note').hidden = !equal;
     control('circle-note').textContent = `${shapeNames[selectedValue('cutStyle')]} sizes keep width and height equal. Choose Oval or Rectangle for independent dimensions.`;
-    control('preview-toolbar').hidden = selectedValue('cutStyle') === 'die-cut';
+    control('preview-toolbar').hidden = selectedValue('cutStyle') === 'die-cut' && !keepsOpaqueArtwork();
     control('outline-option').hidden = selectedValue('cutStyle') !== 'die-cut';
     elements.proofCanvas.classList.toggle('is-positionable', !control('preview-toolbar').hidden);
     renderPrice();
@@ -304,8 +307,12 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     renderPrice(); scheduleRender();
   }
 
+  function keepsOpaqueArtwork() {
+    return state.file && !state.hasTransparency && selectedValue("backgroundMode") === "keep";
+  }
+
   function artworkPlacement() {
-    return selectedValue('cutStyle') === 'die-cut' ? { zoom: 1, x: 0, y: 0 }
+    return selectedValue('cutStyle') === 'die-cut' && !keepsOpaqueArtwork() ? { zoom: 1, x: 0, y: 0 }
       : { ...state.placement };
   }
 
@@ -422,7 +429,7 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     return { left: x, right: x, top: y, bottom: y };
   }
 
-  async function buildProcessedArtwork() {
+  async function buildProcessedArtwork(generation) {
     if (!state.sourceImageData) return;
     const sourceImageData = state.sourceImageData;
     const backgroundMode = selectedValue("backgroundMode");
@@ -436,12 +443,12 @@ import { createArtworkEditor } from './artwork-editor.mjs';
         sampledBackground: state.backgroundPalette
       });
     } catch (error) {
-      if (sourceImageData !== state.sourceImageData) return;
+      if (sourceImageData !== state.sourceImageData || generation !== state.renderGeneration) return;
       removal = await backgroundRemovalAdapters.remove(state.sourceImageData, { sampledBackground: state.backgroundPalette });
       removal.engine = "edge-flood-fill-fallback";
       removal.error = error;
     }
-    if (sourceImageData !== state.sourceImageData) return;
+    if (sourceImageData !== state.sourceImageData || generation !== state.renderGeneration) return;
     const sourceWidth = state.sourceImageData.width;
     const sourceHeight = state.sourceImageData.height;
     const padding = workingPaddingFor(sourceWidth, sourceHeight);
@@ -487,20 +494,24 @@ import { createArtworkEditor } from './artwork-editor.mjs';
       }
     }
 
-    // Apply erasures after automatic cleanup so morphology cannot restore them.
-    // Fixed source coordinates keep edits stable when physical padding changes.
+    // Manual edits happen AFTER automatic cleanup, in fixed source coordinates.
+    // This prevents morphology/subject recovery from bringing erased art back.
     state.editorImageData = new ImageData(new Uint8ClampedArray(outputData.data), sourceWidth, sourceHeight);
-    let erasedPixels = 0;
-    if (state.manualErase) for (let index = 0; index < state.manualErase.length; index++) {
-      if (!state.manualErase[index]) continue;
-      if (outputData.data[index * 4 + 3]) erasedPixels++;
-      outputData.data[index * 4 + 3] = 0;
-      mask[(Math.floor(index / sourceWidth) + padding.top) * padded.width + index % sourceWidth + padding.left] = 0;
+    let erasedPixels = 0, recoveredPixels = 0;
+    if (state.manualBrush) for (let index = 0; index < state.manualBrush.length; index++) {
+      if (!state.manualBrush[index]) continue;
+      const pixel = index * 4 + 3;
+      const restoredAlpha = state.manualBrush[index] === 2 ? state.sourceImageData.data[pixel] : 0;
+      if (restoredAlpha > outputData.data[pixel]) recoveredPixels++;
+      if (restoredAlpha < outputData.data[pixel]) erasedPixels++;
+      outputData.data[pixel] = restoredAlpha;
+      mask[(Math.floor(index / sourceWidth) + padding.top) * padded.width + index % sourceWidth + padding.left] = restoredAlpha > 20 ? 1 : 0;
     }
     state.processingMetadata.manualErasePixels = erasedPixels;
-    state.processingMetadata.manualArtworkEdits = erasedPixels > 0;
+    state.processingMetadata.manualRecoverPixels = recoveredPixels;
+    state.processingMetadata.manualArtworkEdits = erasedPixels > 0 || recoveredPixels > 0;
     state.processingMetadata.editRaster = { width: sourceWidth, height: sourceHeight };
-    if (state.manualErase && !mask.some(Boolean)) throw new Error('The edits removed all artwork. Restore some artwork before continuing.');
+    if (state.manualBrush && !mask.some(Boolean)) throw new Error('The edits removed all artwork. Restore some artwork before continuing.');
     const canvas = document.createElement("canvas");
     canvas.width = padded.width;
     canvas.height = padded.height;
@@ -530,14 +541,11 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     if (subjectResult?.review) state.warnings.push("Some parts of the subject were difficult to separate. Please review the proof before continuing.");
     if (fraction < 0.025) state.warnings.push("Very little foreground artwork was detected.");
     if (fraction > 0.92 && backgroundMode !== "keep") state.warnings.push("The background could not be separated confidently from the artwork.");
-    if (backgroundMode === "keep" && !alpha.hasTransparency && selectedValue("cutStyle") === "die-cut") {
-      state.warnings.push("This opaque file still has its original background, so the die-cut contour will follow the outer artwork envelope.");
-    }
     if (selectedValue("borderMode") === "print-to-edge" && selectedValue("cutStyle") === "die-cut" && (alpha.hasTransparency || backgroundMode !== "keep")) {
       state.warnings.push("Print-to-edge on removed-background die cuts is best effort and should receive manual production review.");
     }
 
-    if (selectedValue("cutStyle") !== "die-cut") state.confidence = 0.98;
+    if (selectedValue("cutStyle") !== "die-cut" || keepsOpaqueArtwork()) state.confidence = 0.98;
     else if (alpha.hasTransparency) state.confidence = 0.96;
     else if (backgroundMode !== "keep" && removal.engine === "u2netp-onnx-wasm" && fraction >= 0.025 && fraction <= 0.92) state.confidence = 0.9;
     else if (backgroundMode === "remove" && fraction >= 0.025 && fraction <= 0.92) state.confidence = 0.82;
@@ -669,6 +677,7 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     if (["rectangle", "square", "bumper"].includes(style)) return [rectangleContour(false)];
     if (style === "rounded-rectangle") return [rectangleContour(true)];
     if (["circle", "oval", "circle-oval"].includes(style)) return [ellipseContour()];
+    if (keepsOpaqueArtwork()) return [rectangleContour(false)];
     return dieCutContours();
   }
 
@@ -825,7 +834,6 @@ import { createArtworkEditor } from './artwork-editor.mjs';
   }
 
   function renderArtworkInto(context, canvas, paths, showCutline) {
-    const borderMode = selectedValue("borderMode");
     context.clearRect(0, 0, canvas.width, canvas.height);
     // JPEG cannot retain alpha. Flatten the ENTIRE production raster before
     // applying a cut-shape clip, otherwise transparent corners encode black.
@@ -840,14 +848,8 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     if (showCutline || perimeterInches() >= 0) context.clip();
     context.fillStyle = "#fff";
     context.fillRect(0, 0, canvas.width, canvas.height);
-    const placement = artworkPlacement();
-    const bleedScale = (borderMode === "print-to-edge" ? 1.08 : 1) * placement.zoom;
-    const physical = dimensions(), transform = state.artworkTransform;
-    const drawWidth = state.maskWidth * transform.scale / physical.width * canvas.width * bleedScale;
-    const drawHeight = state.maskHeight * transform.scale / physical.height * canvas.height * bleedScale;
-    const drawX = (((transform.x - physical.width / 2) * bleedScale + physical.width / 2) / physical.width + placement.x) * canvas.width;
-    const drawY = (((transform.y - physical.height / 2) * bleedScale + physical.height / 2) / physical.height + placement.y) * canvas.height;
-    context.drawImage(state.processedCanvas, drawX, drawY, drawWidth, drawHeight);
+    const draw=artworkRasterPlacement(canvas);
+    context.drawImage(state.processedCanvas, draw.x, draw.y, draw.width, draw.height);
     context.restore();
 
     if (showCutline) {
@@ -874,6 +876,61 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     return { width: Math.max(1, Math.round(config.output.maxRasterSide * ratio)), height: config.output.maxRasterSide };
   }
 
+  function artworkRasterPlacement(canvas) {
+    const placement=artworkPlacement(),physical=dimensions(),transform=state.artworkTransform;
+    const bleedScale=(selectedValue('borderMode')==='print-to-edge' && !keepsOpaqueArtwork()?1.08:1)*placement.zoom;
+    return {
+      width:state.maskWidth*transform.scale/physical.width*canvas.width*bleedScale,
+      height:state.maskHeight*transform.scale/physical.height*canvas.height*bleedScale,
+      x:(((transform.x-physical.width/2)*bleedScale+physical.width/2)/physical.width+placement.x)*canvas.width,
+      y:(((transform.y-physical.height/2)*bleedScale+physical.height/2)/physical.height+placement.y)*canvas.height
+    };
+  }
+
+  async function productionCanvas() {
+    const physical=dimensions(),size=stickerProductionSize(physical.width,physical.height);
+    const layer=document.createElement('canvas');layer.width=size.width;layer.height=size.height;
+    const context=layer.getContext('2d');context.imageSmoothingEnabled=true;context.imageSmoothingQuality='high';
+    const placement=artworkRasterPlacement(layer),art=state.sourceArtBounds,padding=state.workingPadding;
+    // Original artwork occupies only this part of the padded analysis raster.
+    const draw={x:placement.x+(padding.left+art.x)/state.maskWidth*placement.width,
+      y:placement.y+(padding.top+art.y)/state.maskHeight*placement.height,
+      width:art.width/state.maskWidth*placement.width,height:art.height/state.maskHeight*placement.height};
+    if(extensionFor(state.file.name)==='pdf') {
+      const pdfjs=await import(PDF_JS_MODULE);pdfjs.GlobalWorkerOptions.workerSrc=PDF_JS_WORKER;
+      const task=pdfjs.getDocument({data:new Uint8Array(await state.file.arrayBuffer())});
+      try {
+        const pdf=await task.promise,page=await pdf.getPage(1),base=page.getViewport({scale:1});
+        const viewport=page.getViewport({scale:draw.width/base.width});
+        // Render original PDF objects directly at production scale into a bounded
+        // canvas. A cropped/zoomed page need not allocate its full oversized viewport.
+        await page.render({canvasContext:context,viewport,transform:[1,0,0,draw.height/viewport.height,draw.x,draw.y],background:'rgba(0,0,0,0)'}).promise;
+        page.cleanup();
+      } finally {await task.destroy();}
+    } else context.drawImage(state.image,draw.x,draw.y,draw.width,draw.height);
+
+    // Transfer automatic removal and Erase/Recover decisions, never the reduced
+    // analysis RGB. Native source transparency stays high resolution.
+    const edited=state.processingMetadata.manualArtworkEdits;
+    if(state.segmentationEngine!=='source-alpha' || edited) {
+      const matte=document.createElement('canvas');matte.width=art.width;matte.height=art.height;
+      const matteContext=matte.getContext('2d'),pixels=matteContext.createImageData(art.width,art.height);
+      const processed=state.processedCanvas.getContext('2d').getImageData(padding.left+art.x,padding.top+art.y,art.width,art.height).data;
+      const original=state.sourceImageData.data,sourceWidth=state.sourceImageData.width;
+      for(let y=0;y<art.height;y++)for(let x=0;x<art.width;x++){
+        const offset=(y*art.width+x)*4,sourceAlpha=original[((y+art.y)*sourceWidth+x+art.x)*4+3];
+        pixels.data[offset+3]=sourceAlpha?Math.min(255,Math.round(processed[offset+3]*255/sourceAlpha)):0;
+      }
+      matteContext.putImageData(pixels,0,0);context.globalCompositeOperation='destination-in';context.drawImage(matte,draw.x,draw.y,draw.width,draw.height);context.globalCompositeOperation='source-over';matte.width=matte.height=1;
+    }
+    const canvas=document.createElement('canvas');canvas.width=size.width;canvas.height=size.height;
+    const output=canvas.getContext('2d');output.fillStyle='#fff';output.fillRect(0,0,canvas.width,canvas.height);
+    output.save();canvasPaths(output,state.contourPaths,canvas.width,canvas.height,true);
+    if(perimeterInches()>=0)output.clip();
+    output.drawImage(layer,0,0);output.restore();layer.width=layer.height=1;
+    return {canvas,size};
+  }
+
   async function renderProof(generation = ++state.renderGeneration) {
     renderPrice();
     if (!state.sourceImageData) {
@@ -889,7 +946,7 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     elements.validation.textContent = "";
     elements.add.disabled = true;
     elements.proofStatus.textContent = selectedValue("backgroundMode") !== "keep" ? "Removing background…" : "Building proof…";
-    await buildProcessedArtwork();
+    await buildProcessedArtwork(generation);
     if (generation !== state.renderGeneration) return;
     updateArtworkTransform();
     // An upload/removal change can change the isolated-art ratio. Settle its
@@ -897,7 +954,7 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     for (let pass = 0; pass < 3; pass += 1) {
       const expected = workingPaddingFor(state.sourceCanvas.width, state.sourceCanvas.height);
       if (expected.left === state.workingPadding.left && expected.top === state.workingPadding.top) break;
-      await buildProcessedArtwork();
+      await buildProcessedArtwork(generation);
       if (generation !== state.renderGeneration) return;
       updateArtworkTransform();
     }
@@ -1074,6 +1131,8 @@ import { createArtworkEditor } from './artwork-editor.mjs';
       state.dimensionAnchor = "width";
       syncDimensions("width");
     }
+    if (keepsOpaqueArtwork()) elements.form.elements.borderMode.value="print-to-edge";
+    renderSizeChoices();
     elements.sourcePreview.src = pdfResult?.previewUrl || state.sourceUrl;
     elements.artPreview.hidden = false;
     elements.fileStatus.textContent = "Artwork loaded";
@@ -1092,7 +1151,9 @@ import { createArtworkEditor } from './artwork-editor.mjs';
 
   async function handleFile(file) {
     if (!file) return;
+    const backgroundMode=selectedValue("backgroundMode");
     resetBuilder();
+    elements.form.elements.backgroundMode.value=backgroundMode;
     const uploadGeneration = state.uploadGeneration;
     elements.fileStatus.textContent = "Analyzing…";
     elements.fileStatus.classList.remove("is-ready");
@@ -1168,8 +1229,9 @@ import { createArtworkEditor } from './artwork-editor.mjs';
       app.inert = true;
       elements.validation.textContent = "Creating the proof, mask, contour, and CutContour production PDF…";
       try {
+        const production=await productionCanvas();
         const [printImage, proof, mask] = await Promise.all([
-          canvasBlob(state.printCanvas, "image/jpeg", 0.96),
+          canvasBlob(production.canvas, "image/jpeg", 0.98),
           canvasBlob(elements.proofCanvas, "image/png"),
           canvasBlob(maskCanvas(), "image/png")
         ]);
@@ -1177,14 +1239,14 @@ import { createArtworkEditor } from './artwork-editor.mjs';
         const cutStyle = selectedValue("cutStyle");
         const perimeterMode = selectedValue("perimeterMode");
         const borderMode = selectedValue("borderMode");
-        const manualReviewRecommended = state.confidence < 0.7 || state.warnings.length > 0;
+        const manualReviewRecommended = state.confidence < 0.7 || state.warnings.length > 0 || production.size.limited;
         const manifest = {
           originalFilename: state.file.name,
           detectedFileType: extensionFor(state.file.name),
           originalPixelWidth: state.originalWidth,
           originalPixelHeight: state.originalHeight,
-          renderWidth: state.printCanvas.width,
-          renderHeight: state.printCanvas.height,
+          renderWidth: production.canvas.width,
+          renderHeight: production.canvas.height,
           width,
           height,
           quantity,
@@ -1206,14 +1268,17 @@ import { createArtworkEditor } from './artwork-editor.mjs';
           borderMode,
           confidence: state.confidence,
           manualReviewRecommended,
-          warningFlags: state.warnings,
+          warningFlags: production.size.limited ? [...state.warnings,`Large-format production raster is ${Math.floor(production.size.dpi)} DPI; review the original artwork before printing.`] : state.warnings,
           processing: {
             ...state.processingMetadata,
+            productionRasterVersion:1,
+            opaqueArtworkRetained:!!keepsOpaqueArtwork(),
             backgroundRemovalMode: backgroundMode,
             segmentationEngine: state.segmentationEngine
           },
           contour: { curveVersion: 3, paths: state.contourPaths, points: state.contourPaths[0] }
         };
+        production.canvas.width=production.canvas.height=1;
         const job = await createJob(manifest, { original: state.file, printImage, proof, mask });
         await deliverJob(job);
         app.dispatchEvent(new CustomEvent('stickonfig:submitted', { bubbles: true, detail: job }));
@@ -1252,7 +1317,7 @@ import { createArtworkEditor } from './artwork-editor.mjs';
       sourceImageData: null,
       processedCanvas: null,
       editorImageData: null,
-      manualErase: null,
+      manualBrush: null,
       mask: null,
       maskWidth: 0,
       maskHeight: 0,
@@ -1313,6 +1378,11 @@ import { createArtworkEditor } from './artwork-editor.mjs';
 
   elements.form.addEventListener("change", (event) => {
     if (event.target.id === 'builder-outer-outline') clearDownloads();
+    if (event.target.name === 'backgroundMode') {
+      elements.form.elements.borderMode.value=keepsOpaqueArtwork()?"print-to-edge":"white-border";
+      state.placement={zoom:1,x:0,y:0};control("preview-zoom").textContent="100%";renderSizeChoices();
+    }
+    if (event.target === elements.quantity) {renderPrice();return;}
     if (event.target.name === 'material') { renderPrice(); redrawPlacement(); return; }
     if (['builder-guidelines-ack', 'builder-laminate', 'builder-enhance'].includes(event.target.id)) { renderPrice(); renderResolution(); return; }
     // Number edits already render on input. Re-rendering again on blur would
@@ -1338,7 +1408,7 @@ import { createArtworkEditor } from './artwork-editor.mjs';
     scheduleRender();
   });
   elements.form.addEventListener("input", (event) => {
-    if (event.target.name === 'material') return;
+    if (event.target === elements.quantity || event.target.name === 'material') return;
     if (['builder-guidelines-ack', 'builder-laminate', 'builder-enhance'].includes(event.target.id)) return;
     if (event.target === elements.width) syncDimensions("width");
     if (event.target === elements.height) syncDimensions("height");

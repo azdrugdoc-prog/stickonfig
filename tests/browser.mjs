@@ -5,6 +5,7 @@ import {serve} from '../scripts/serve.mjs';
 import {animatedGif} from './fixtures.mjs';
 import {checkPdfImport} from './pdf-import.mjs';
 import {checkArtworkEditing} from './editing-browser.mjs';
+import {checkProductionResolution,checkRecoverOriginal} from './production-resolution-browser.mjs';
 const out='test-results';fs.mkdirSync(out,{recursive:true});
 const server=await serve({port:0,basePath:'/embedded/'});
 const base=`http://127.0.0.1:${server.address().port}/embedded`;
@@ -82,6 +83,8 @@ try {
  console.log('JPEG/WEBP/PDF first page/GIF first frame and low-DPI dialog passed');
  await checkPdfImport(page,'__stickonfigDebug');
  await checkArtworkEditing(page,ready);
+ await checkProductionResolution(page,ready,change);
+ await checkRecoverOriginal(browser,base);
  if(process.env.PRIVATE_PHOTO) {
   // Optional local-only check. Never copy private fixtures/screenshots to the repo.
   await page.locator('#builder-file').setInputFiles(process.env.PRIVATE_PHOTO);await ready();
